@@ -9,7 +9,7 @@ SDKROOT ?= $(shell xcrun --sdk $(PLATFORM_NAME) --show-sdk-path)
 CONFIGURATION_BUILD_DIR ?= $(CURDIR)/out
 CONFIGURATION_TEMP_DIR ?= $(CURDIR)/.tmp
 
-export PATH := $(PATH):/usr/local/bin:/opt/homebrew/bin
+export PATH := $(PATH):/usr/local/bin:/opt/homebrew/bin:/usr/local/go/bin
 export CC ?= clang
 LIPO ?= lipo
 DESTDIR ?= $(CONFIGURATION_BUILD_DIR)
@@ -20,6 +20,20 @@ GOARCH_arm64 := arm64
 GOARCH_x86_64 := amd64
 GOOS_macosx := darwin
 GOOS_iphoneos := ios
+# Go has no tvOS/simulator GOOS; build those as GOOS=ios with an explicit
+# clang target triple. Go 1.24's linker follows the cgo target, so the
+# resulting objects carry the correct Mach-O platform (verified: TVOS /
+# TVOSSIMULATOR / IOSSIMULATOR on every archive member).
+GOOS_iphonesimulator := ios
+GOOS_appletvos := ios
+GOOS_appletvsimulator := ios
+
+# Explicit clang target-triple suffixes for platforms where the deployment
+# flag Xcode passes isn't enough (or, standalone, isn't present at all). The
+# arch is prepended in the per-arch rule.
+CLANG_SUFFIX_iphonesimulator := -apple-ios$(IPHONEOS_DEPLOYMENT_TARGET)-simulator
+CLANG_SUFFIX_appletvos := -apple-tvos$(TVOS_DEPLOYMENT_TARGET)
+CLANG_SUFFIX_appletvsimulator := -apple-tvos$(TVOS_DEPLOYMENT_TARGET)-simulator
 
 build: $(DESTDIR)/libwg-go.a
 version-header: $(DESTDIR)/wireguard-go-version.h
@@ -35,8 +49,8 @@ $(GOROOT)/.prepared:
 
 define libwg-go-a
 $(BUILDDIR)/libwg-go-$(1).a: export CGO_ENABLED := 1
-$(BUILDDIR)/libwg-go-$(1).a: export CGO_CFLAGS := $(CFLAGS_PREFIX) $(ARCH)
-$(BUILDDIR)/libwg-go-$(1).a: export CGO_LDFLAGS := $(CFLAGS_PREFIX) $(ARCH)
+$(BUILDDIR)/libwg-go-$(1).a: export CGO_CFLAGS := $(if $(CLANG_SUFFIX_$(PLATFORM_NAME)),-target $(1)$(CLANG_SUFFIX_$(PLATFORM_NAME)) -isysroot $(SDKROOT) -arch $(1),$(CFLAGS_PREFIX) $(ARCH))
+$(BUILDDIR)/libwg-go-$(1).a: export CGO_LDFLAGS := $(if $(CLANG_SUFFIX_$(PLATFORM_NAME)),-target $(1)$(CLANG_SUFFIX_$(PLATFORM_NAME)) -isysroot $(SDKROOT) -arch $(1),$(CFLAGS_PREFIX) $(ARCH))
 $(BUILDDIR)/libwg-go-$(1).a: export GOOS := $(GOOS_$(PLATFORM_NAME))
 $(BUILDDIR)/libwg-go-$(1).a: export GOARCH := $(GOARCH_$(1))
 $(BUILDDIR)/libwg-go-$(1).a: $(GOROOT)/.prepared go.mod
